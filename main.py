@@ -30,31 +30,56 @@ ENTRY = (
 )
 
 
-def validate_entry(text):
-    """Check the entry against the contract before writing it out."""
-    if not (MIN_ENTRY_LEN <= len(text) <= MAX_ENTRY_LEN):
+def _check_length(text):
+    """Guard the entry size window before any content inspection runs."""
+    size = len(text)
+    if size < MIN_ENTRY_LEN or size > MAX_ENTRY_LEN:
         raise ValueError(
-            "entry must be %d-%d characters, got %d"
-            % (MIN_ENTRY_LEN, MAX_ENTRY_LEN, len(text))
+            "entry length %d outside allowed window %d-%d"
+            % (size, MIN_ENTRY_LEN, MAX_ENTRY_LEN)
         )
-    if not text.strip():
-        raise ValueError("entry must not be only whitespace")
-    for required in (REQUIRED_CALL, REQUIRED_RANGE, REQUIRED_CONFIDENCE):
-        if required not in text:
-            raise ValueError("entry is missing required element: %r" % required)
+    if text.strip() == "":
+        raise ValueError("entry carries no visible characters at all")
+
+
+def _check_required(text):
+    """Confirm the point call, the range and the confidence figure exist."""
+    wanted = (REQUIRED_CALL, REQUIRED_RANGE, REQUIRED_CONFIDENCE)
+    for fragment in wanted:
+        if fragment not in text:
+            raise ValueError("entry omits a mandated fragment: %r" % fragment)
+
+
+def validate_entry(text):
+    """Run every contract guard in order; raise on the first failure found."""
+    _check_length(text)
+    _check_required(text)
+
+
+def write_entry(text, out_path):
+    """Persist the validated forecast bytes to the requested output path."""
+    # Resolve the destination folder first so a nested path never fails here.
+    # Encode once here so the byte length, not the character count, is guarded.
+    payload = text.encode("utf-8")
+    if len(payload) == 0:
+        raise ValueError("encoded entry payload is empty; refusing to write")
+    parent = os.path.dirname(out_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    try:
+        handle = open(out_path, "wb")
+    except OSError as exc:
+        raise OSError("cannot open entry output %r: %s" % (out_path, exc)) from exc
+    with handle:
+        handle.write(payload)
+    os.chmod(out_path, 0o644)
 
 
 def main():
-    text = ENTRY
-    validate_entry(text)
-    encoded = text.encode("utf-8")
-    out_path = os.environ.get("ENTRY_OUTPUT", "/output/entry.txt")
-    out_dir = os.path.dirname(out_path)
-    if out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-    with open(out_path, "wb") as f:
-        f.write(encoded)
-    os.chmod(out_path, 0o644)
+    forecast = ENTRY
+    validate_entry(forecast)
+    destination = os.environ.get("ENTRY_OUTPUT", "/output/entry.txt")
+    write_entry(forecast, destination)
 
 
 if __name__ == "__main__":
